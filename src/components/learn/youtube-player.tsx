@@ -23,16 +23,11 @@ function loadYouTubeApi(): Promise<any> {
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prev?.();
-      // Patch receiveMessage to accept both origins — fixes the known YouTube
-      // localhost bug: www-widgetapi.js posts to https://www.youtube.com but
-      // the iframe's origin is http://localhost:3000.
       if (window.YT?.Player?.prototype?.receiveMessage) {
         const originalReceive = window.YT.Player.prototype.receiveMessage;
         window.YT.Player.prototype.receiveMessage = function (event: any) {
           const allowed = [window.location.origin, "https://www.youtube.com"];
-          if (allowed.includes(event.origin)) {
-            originalReceive.call(this, event);
-          }
+          if (allowed.includes(event.origin)) originalReceive.call(this, event);
         };
       }
       ytApiPatched = true;
@@ -65,9 +60,7 @@ export default function YouTubePlayer({
   const [err, setErr] = useState<string | null>(null);
   const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [playing, setPlaying] = useState(false);
-  const [ready, setReady] = useState(false);
 
-  // Measure container width after layout has fully settled
   useEffect(() => {
     function measure() {
       const el = wrapRef.current;
@@ -76,18 +69,14 @@ export default function YouTubePlayer({
       const h = Math.round((w * 9) / 16);
       setBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     }
-
-    // Two RAFs guarantee the browser has completed layout before measuring
     const r1 = requestAnimationFrame(() => {
       const r2 = requestAnimationFrame(() => measure());
       return () => cancelAnimationFrame(r2);
     });
-
     const ro = new ResizeObserver(measure);
     if (wrapRef.current) ro.observe(wrapRef.current);
     window.addEventListener("resize", measure);
     window.addEventListener("orientationchange", measure);
-
     return () => {
       cancelAnimationFrame(r1);
       ro.disconnect();
@@ -96,50 +85,29 @@ export default function YouTubePlayer({
     };
   }, []);
 
-  // Create the YT.Player once "playing" is true and we have a measured box
   useEffect(() => {
     if (!playing || box.w === 0) return;
     let cancelled = false;
-
     (async () => {
       const YT = await loadYouTubeApi();
       if (cancelled || !YT || !wrapRef.current) return;
-
-      // Destroy previous player
-      try {
-        playerRef.current?.destroy?.();
-      } catch {}
+      try { playerRef.current?.destroy?.(); } catch {}
       playerRef.current = null;
-
-      const host = wrapRef.current.querySelector(
-        "[data-yt-host]"
-      ) as HTMLDivElement | null;
+      const host = wrapRef.current.querySelector("[data-yt-host]") as HTMLDivElement | null;
       if (!host) return;
       host.innerHTML = "";
-
       playerRef.current = new YT.Player(host, {
         videoId: youtubeId,
-        width: box.w,   // pixel NUMBER — critical for mobile
-        height: box.h,  // pixel NUMBER — critical for mobile
-        // origin MUST be top-level (not inside playerVars)
-        origin:
-          typeof window !== "undefined" ? window.location.origin : "",
+        width: box.w,
+        height: box.h,
+        origin: typeof window !== "undefined" ? window.location.origin : "",
         playerVars: {
-          rel: 0,
-          modestbranding: 1,
-          iv_load_policy: 3,
-          playsinline: 1,
-          controls: 1,
-          fs: 1,
-          autoplay: 1,
-          mute: 1,
+          rel: 0, modestbranding: 1, iv_load_policy: 3, playsinline: 1,
+          controls: 1, fs: 1, autoplay: 1, mute: 1,
         },
         events: {
           onReady: (e: any) => {
-            setReady(true);
-            try {
-              e.target.setSize(box.w, box.h);
-            } catch {}
+            try { e.target.setSize(box.w, box.h); } catch {}
             e.target.addEventListener?.("onStateChange", (ev: any) => {
               if (ev.data === 0) markWatched();
             });
@@ -147,18 +115,14 @@ export default function YouTubePlayer({
         },
       });
     })();
-
     return () => {
       cancelled = true;
-      try {
-        playerRef.current?.destroy?.();
-      } catch {}
+      try { playerRef.current?.destroy?.(); } catch {}
       playerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, box.w, box.h, youtubeId]);
 
-  // Auto-mark complete after 15s of playing
   useEffect(() => {
     if (!playing || completed) return;
     const t = setTimeout(() => { markWatched(); }, 15000);
@@ -208,7 +172,6 @@ export default function YouTubePlayer({
             maxWidth: "100%",
           }}
         >
-          {/* Click-to-play poster (before playing) */}
           {!playing && (
             <button
               type="button"
@@ -221,32 +184,22 @@ export default function YouTubePlayer({
                 alt=""
                 className="w-full h-full object-cover"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`;
+                  (e.currentTarget as HTMLImageElement).src =
+                    `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`;
                 }}
               />
               <div className="absolute inset-0 bg-black/30 group-hover:bg-black/40 transition-colors" />
               <div className="absolute inset-0 flex items-center justify-center">
                 <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-white/95 flex items-center justify-center shadow-2xl group-hover:scale-105 transition-transform">
-                  <Play
-                    className="w-7 h-7 md:w-8 md:h-8 text-primary ml-1"
-                    fill="currentColor"
-                  />
+                  <Play className="w-7 h-7 md:w-8 md:h-8 text-primary ml-1" fill="currentColor" />
                 </div>
               </div>
             </button>
           )}
-
-          {/* YT.Player host (after click) */}
           {playing && (
             <div
               data-yt-host
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-              }}
+              style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%" }}
             />
           )}
         </div>
@@ -265,7 +218,6 @@ export default function YouTubePlayer({
           {completed ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
           {completed ? "Completed" : saving ? "Saving…" : "Mark as watched"}
         </button>
-
         {completed && (
           <span className="text-xs text-muted-foreground">
             You can rewatch this lesson anytime.
