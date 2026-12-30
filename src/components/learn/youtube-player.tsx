@@ -4,43 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Circle, Play } from "lucide-react";
 
-declare global {
-  interface Window {
-    YT?: any;
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let ytApiPromise: Promise<any> | null = null;
-let ytApiPatched = false;
-
-function loadYouTubeApi(): Promise<any> {
-  if (typeof window === "undefined") return Promise.resolve(null);
-  if (window.YT && window.YT.Player && ytApiPatched) return Promise.resolve(window.YT);
-  if (ytApiPromise) return ytApiPromise;
-
-  ytApiPromise = new Promise((resolve) => {
-    const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      prev?.();
-      if (window.YT?.Player?.prototype?.receiveMessage) {
-        const originalReceive = window.YT.Player.prototype.receiveMessage;
-        window.YT.Player.prototype.receiveMessage = function (event: any) {
-          const allowed = [window.location.origin, "https://www.youtube.com"];
-          if (allowed.includes(event.origin)) originalReceive.call(this, event);
-        };
-      }
-      ytApiPatched = true;
-      resolve(window.YT);
-    };
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    tag.async = true;
-    document.head.appendChild(tag);
-  });
-  return ytApiPromise;
-}
-
 export default function YouTubePlayer({
   youtubeId,
   lessonId,
@@ -54,7 +17,6 @@ export default function YouTubePlayer({
 }) {
   const router = useRouter();
   const wrapRef = useRef<HTMLDivElement>(null);
-  const playerRef = useRef<any>(null);
   const [completed, setCompleted] = useState(Boolean(alreadyCompleted));
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -84,44 +46,6 @@ export default function YouTubePlayer({
       window.removeEventListener("orientationchange", measure);
     };
   }, []);
-
-  useEffect(() => {
-    if (!playing || box.w === 0) return;
-    let cancelled = false;
-    (async () => {
-      const YT = await loadYouTubeApi();
-      if (cancelled || !YT || !wrapRef.current) return;
-      try { playerRef.current?.destroy?.(); } catch {}
-      playerRef.current = null;
-      const host = wrapRef.current.querySelector("[data-yt-host]") as HTMLDivElement | null;
-      if (!host) return;
-      host.innerHTML = "";
-      playerRef.current = new YT.Player(host, {
-        videoId: youtubeId,
-        width: box.w,
-        height: box.h,
-        origin: typeof window !== "undefined" ? window.location.origin : "",
-        playerVars: {
-          rel: 0, modestbranding: 1, iv_load_policy: 3, playsinline: 1,
-          controls: 1, fs: 1, autoplay: 1, mute: 1,
-        },
-        events: {
-          onReady: (e: any) => {
-            try { e.target.setSize(box.w, box.h); } catch {}
-            e.target.addEventListener?.("onStateChange", (ev: any) => {
-              if (ev.data === 0) markWatched();
-            });
-          },
-        },
-      });
-    })();
-    return () => {
-      cancelled = true;
-      try { playerRef.current?.destroy?.(); } catch {}
-      playerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, box.w, box.h, youtubeId]);
 
   useEffect(() => {
     if (!playing || completed) return;
@@ -155,6 +79,17 @@ export default function YouTubePlayer({
   }
 
   const thumbUrl = `https://img.youtube.com/vi/${youtubeId}/maxresdefault.jpg`;
+
+  // ⭐ YouTube player URL with explicit width & height query params
+  //    — this tells YouTube's backend what size to render its player at
+  const embedUrl =
+    `https://www.youtube.com/embed/${youtubeId}` +
+    `?width=${box.w || 640}&height=${box.h || 360}` +
+    `&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&controls=1&fs=1` +
+    `&autoplay=1&mute=1&enablejsapi=1` +
+    `&origin=${encodeURIComponent(
+      typeof window !== "undefined" ? window.location.origin : ""
+    )}`;
 
   return (
     <div className="w-full">
@@ -197,9 +132,23 @@ export default function YouTubePlayer({
             </button>
           )}
           {playing && (
-            <div
-              data-yt-host
-              style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%" }}
+            <iframe
+              key={`${youtubeId}-${box.w}x${box.h}`}
+              src={embedUrl}
+              title="Lesson video"
+              width={box.w || 640}
+              height={box.h || 360}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "100%",
+                height: "100%",
+                border: 0,
+                display: "block",
+              }}
             />
           )}
         </div>
